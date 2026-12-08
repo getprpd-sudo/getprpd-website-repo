@@ -6,6 +6,7 @@
   'use strict';
   const fields = ['cal', 'protein', 'carbs', 'fat'];
   const empty = () => Object.fromEntries(fields.map(field => [field, 0]));
+  const known = value => typeof value === 'number' && Number.isFinite(value);
   const add = (target, macros, quantity) => fields.forEach(field => {
     target[field] += Number(macros[field] || 0) * quantity;
   });
@@ -18,14 +19,14 @@
     let mealCount = 0, extraCount = 0;
     function count(dish, tier, quantity, extra) {
       if (!dish || quantity <= 0) return;
-      const macros = tier === 'bulk' && dish.bulkMacros ? dish.bulkMacros : dish.macros;
-      if (!macros || fields.some(field => !Number.isFinite(Number(macros[field])))) {
+      if (extra) extraCount += quantity;
+      else mealCount += quantity;
+      const macros = tier === 'bulk' ? dish.bulkMacros : dish.macros;
+      if (!macros || fields.some(field => !known(macros[field]))) {
         missing.push(dish.name || dish.id);
         return;
       }
       add(extra ? extras : meals, macros, quantity);
-      if (extra) extraCount += quantity;
-      else mealCount += quantity;
     }
     for (const {dish, tier, qty} of lines || []) {
       const quantity = Number(qty) || 0;

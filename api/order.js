@@ -34,7 +34,7 @@ const ORDER_KEYS = new Set([
   'deliveryZip', 'deliveryInstructions',
   'items', 'sauces', 'mealSubtotal', 'deliveryFee', 'exactTotal', 'total', 'promoCode',
   'discountAmount', 'taxableSubtotal', 'taxableDelivery', 'taxRate', 'salesTax',
-  'menuEmailOptIn', 'notes', 'submittedAt', 'website',
+  'menuEmailOptIn', 'freeLassiTrial', 'notes', 'submittedAt', 'website',
   'discoverySource',
   'formStartedAt', 'utmSource', 'utmMedium', 'utmCampaign', 'utmContent',
   'utmTerm', 'landingPage', 'referrer', 'tiktokTtclid', 'tiktokTtp',
@@ -294,6 +294,7 @@ function validateAndBuildOrder(raw, availablePromotions = PROMOTIONS.codes || []
   const policies = context.policies || ORDER_CONFIG.policies;
   const taxPolicy = context.tax || ORDER_CONFIG.tax;
   const sauceProgram = context.sauceProgram ?? ORDER_CONFIG.sauceProgram;
+  const lassiTrial = context.freeLassiTrial ?? ORDER_CONFIG.freeLassiTrial ?? { enabled: false };
   assertExactKeys(raw, ORDER_KEYS, 'Order request');
   if (!raw || raw.action !== 'order') throw new Error('Invalid order request.');
   const orderId = safeText(raw.orderId, 50);
@@ -317,6 +318,13 @@ function validateAndBuildOrder(raw, availablePromotions = PROMOTIONS.codes || []
   const promoCode = normalizePromoCode(raw.promoCode);
   const promotion = promoCode ? promotionForCode(promoCode, availablePromotions) : null;
   const menuEmailOptIn = raw.menuEmailOptIn === true;
+  if (raw.freeLassiTrial !== undefined && typeof raw.freeLassiTrial !== 'boolean') {
+    throw new Error('The mango lassi trial selection is invalid.');
+  }
+  const freeLassiTrial = raw.freeLassiTrial === true;
+  if (freeLassiTrial && (lassiTrial.enabled !== true || Number(lassiTrial.batchNumber) !== Number(batchNumber))) {
+    throw new Error('The free mango lassi trial is not available for this menu.');
+  }
   const attribution = {
     utmSource: safeText(raw.utmSource, 160),
     utmMedium: safeText(raw.utmMedium, 160),
@@ -363,6 +371,19 @@ function validateAndBuildOrder(raw, availablePromotions = PROMOTIONS.codes || []
   }
 
   const items = normalizeItems(raw.items, catalog);
+  if (freeLassiTrial) {
+    const gift = catalog[safeText(lassiTrial.itemId, 10)];
+    if (!gift || gift.available === false || gift.category !== 'addon' || gift.name !== 'Classic Mango Lassi') {
+      throw new Error('The free mango lassi trial is not available for this menu.');
+    }
+    items.push({
+      // Keep the catalog name exact so the Cook Day sheet importer counts this bottle.
+      id: safeText(lassiTrial.itemId, 10), name: gift.name,
+      category: 'addon', tier: 'single', qty: 1, unitPrice: 0, subtotal: 0,
+      servingCount: 1, taxClass: gift.taxClass, sauceEligible: false,
+      promotionGift: 'free-lassi-trial',
+    });
+  }
   const sauces = normalizeSauceSelections(raw.sauces, items, sauceProgram);
   const mealSubtotal = money(items.reduce((sum, item) => sum + item.subtotal, 0) + sauces.extraSubtotal);
   const deliveryPolicy = fulfillmentMethod === 'pickup'
@@ -406,7 +427,7 @@ function validateAndBuildOrder(raw, availablePromotions = PROMOTIONS.codes || []
     freeDeliveryThreshold: deliveryPolicy.freeDeliveryThreshold,
     promoCode: promotion ? normalizePromoCode(promotion.code) : '',
     promotionPartner: promotion ? safeText(promotion.partner, 100) : '',
-    menuEmailOptIn,
+    menuEmailOptIn, freeLassiTrial,
     ...attribution,
   };
 }
@@ -631,11 +652,9 @@ function paymentCounts(items) {
       counts.standard += item.qty * (Number(item.servingCount) || 1);
       return counts;
     }
-    const paymentGroup = item.category === 'premium' || item.category === 'seafood'
+    const paymentGroup = ['beef', 'premium', 'seafood'].includes(item.category)
       ? 'beef'
-      : item.category === 'addon'
-        ? 'standard'
-        : item.category;
+      : item.category === 'dessert' ? 'dessert' : 'standard';
     counts[paymentGroup] += item.qty;
     return counts;
   }, { standard: 0, beef: 0, dessert: 0 });
@@ -1172,6 +1191,7 @@ module.exports = async function handler(request, response) {
         taxRate: order.taxRate,
         salesTax: order.salesTax,
         promoCode: order.promoCode,
+        freeLassiTrial: order.freeLassiTrial,
         notificationSent: true,
         customerConfirmationSent: true,
       });
@@ -1226,6 +1246,7 @@ module.exports = async function handler(request, response) {
       taxRate: order.taxRate,
       salesTax: order.salesTax,
       promoCode: order.promoCode,
+      freeLassiTrial: order.freeLassiTrial,
       sauces: order.sauces,
       notificationSent,
       customerConfirmationSent,

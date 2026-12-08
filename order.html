@@ -22,8 +22,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,300&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
-  <link rel="stylesheet" href="/order.css?v=20261124-macro-1" />
+  <link rel="stylesheet" href="style.css?v=20261130-b22-release" />
+  <link rel="stylesheet" href="/order.css?v=20261130-b22-pricing" />
   <script src="/analytics.js" defer></script>
   <script async src="https://www.googletagmanager.com/gtag/js?id=AW-18371492048"></script>
   <script src="/google-ads.js" defer></script>
@@ -247,6 +247,17 @@
           <p>Once your meals are selected, choose delivery or pickup and add your contact details below. Nothing is charged online—Zelle instructions for payments@getprpd.com arrive with your emailed confirmation.</p>
         </div>
 
+        <label class="lassi-trial" id="lassiTrialOffer" for="freeLassiTrial" hidden>
+          <input type="checkbox" id="freeLassiTrial" />
+          <span class="lassi-trial__copy">
+            <span class="lassi-trial__eyebrow">This week only · One per order</span>
+            <strong>Add a free full-size mango lassi</strong>
+            <span>Try our 330 g Alphonso mango lassi with your meals. Opt in here and we’ll include the bottle at no charge.</span>
+            <small>Contains milk · Estimated 255 cal and 48 g carbs per bottle. Keep chilled.</small>
+          </span>
+          <span class="lassi-trial__price">FREE</span>
+        </label>
+
         <div class="order-info-card">
           <section class="sauce-selector" id="sauceSelector" aria-labelledby="sauceSelectorTitle" hidden>
             <div class="sauce-selector__head">
@@ -363,6 +374,7 @@
         <div class="summary-items" id="summaryItems">
           <p class="summary-empty">Add items from the menu.</p>
         </div>
+        <div class="summary-gift" id="summaryFreeLassi" hidden><span>1× Classic Mango Lassi · trial bottle</span><strong>FREE</strong></div>
         <div class="summary-nutrition" id="summaryNutrition" hidden aria-live="polite">
           <span class="summary-nutrition__eyebrow">Nutrition in your box</span>
           <strong id="summaryNutritionMeals">0 meals</strong>
@@ -460,6 +472,7 @@
     <div class="success-nutrition" id="successNutrition" hidden></div>
     <div class="success-order">
       <div id="successOrderItems"></div>
+      <div class="success-order__item" id="successFreeLassi" hidden><span>1× Classic Mango Lassi · complimentary trial</span><strong>FREE</strong></div>
       <div id="successSauceItems"></div>
       <hr class="success-order__divider" />
       <div class="success-order__row"><span>Meals subtotal</span><strong id="successSubtotal">$0.00</strong></div>
@@ -489,10 +502,10 @@
   </footer>
 
   <script src="/phone-validation.js"></script>
-  <script src="/config/order-config.js?v=20261127-b21-onion-1"></script>
-  <script src="/config/menu-details.js?v=20261127-b21-onion-1"></script>
+<script src="/config/order-config.js?v=20261207-b23-release"></script>
+<script src="/config/menu-details.js?v=20261207-b23-release"></script>
   <script src="/sauce-program.js?v=20261109-sauce-policy-1"></script>
-  <script src="/order-nutrition.js?v=20261124-macro-1"></script>
-  <script src="/order.js?v=20261124-macro-1"></script>
+<script src="/order-nutrition.js?v=20261207-b23-release"></script>
+<script src="/order.js?v=20261207-b23-release"></script>
 </body>
 </html>

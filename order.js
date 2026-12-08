@@ -1,5 +1,6 @@
 const ORDER_API_URL = '/api/order';
-    const { batch: BATCH, policies: POLICIES, prices: PRICES, menu: MENU, promotions: PROMOTIONS = { codes: [] }, tax: TAX_POLICY = { enabled: false }, sauceProgram: SAUCE_PROGRAM = { enabled: false } } = window.PRPD_ORDER_CONFIG;
+    const { batch: BATCH, policies: POLICIES, prices: PRICES, menu: MENU, promotions: PROMOTIONS = { codes: [] }, tax: TAX_POLICY = { enabled: false }, sauceProgram: SAUCE_PROGRAM = { enabled: false }, freeLassiTrial: FREE_LASSI_TRIAL = { enabled: false } } = window.PRPD_ORDER_CONFIG;
+    const freeLassiTrialAvailable = FREE_LASSI_TRIAL.enabled === true && Number(FREE_LASSI_TRIAL.batchNumber) === Number(BATCH.number);
     const IS_MENU_PUBLISHED = BATCH.published === true;
     const MIN_ORDER_TOTAL = POLICIES.minimumOrder;
     const FREE_DELIVERY_THRESHOLD = POLICIES.freeDeliveryThreshold;
@@ -495,6 +496,7 @@ const ORDER_API_URL = '/api/order';
     }
 
     function cardAllergenNames(declaration) {
+      if (String(declaration || '').trim() === 'No major allergens identified from the recorded recipe.') return [];
       const match = String(declaration || '').trim().match(/^CONTAINS:\s*(.*?)\.?$/i);
       if (!match) return null;
       const names = match[1].split(',').map(name => name.trim());
@@ -506,7 +508,7 @@ const ORDER_API_URL = '/api/order';
       const detail = MENU_DETAILS_BY_BATCH[String(displayedMenuBatchNumber)]?.[dishId];
       const pending = '<p class="dish-allergen-note">Allergen details pending. Contact us before ordering.</p>';
       if (!detail) return pending;
-      const badge = (label, names, note = '') => `<span class="dish-allergen-badge"><strong>${escapeMealDetail(label)}</strong> ${escapeMealDetail(names.join(', '))}${note ? ` <span class="dish-allergen-badge__note">${escapeMealDetail(note)}</span>` : ''}</span>`;
+      const badge = (label, names, note = '') => `<span class="dish-allergen-badge"><strong>${escapeMealDetail(names.length ? label : 'Major allergens:')}</strong> ${escapeMealDetail(names.length ? names.join(', ') : 'None identified from the recorded recipe')}${note ? ` <span class="dish-allergen-badge__note">${escapeMealDetail(note)}</span>` : ''}</span>`;
       if (detail.type === 'bundle') {
         const variants = Object.values(detail.variants || {});
         if (!variants.length || variants.some(variant => !Array.isArray(variant?.components) || !variant.components.length)) return pending;
@@ -537,10 +539,10 @@ const ORDER_API_URL = '/api/order';
         ['Total sugars', nutrition.sugars, 'g'],
         ['Sodium', nutrition.sodium, 'mg'],
         ['Cholesterol', nutrition.cholesterol, 'mg'],
-      ].filter(([, value]) => Number.isFinite(Number(value)));
+      ];
       return `<div class="meal-detail-nutrition" aria-label="Nutrition facts">${rows.map(([label, value, unit], index) => `
         <div class="meal-detail-nutrient${index < 5 ? ' is-primary' : ''}">
-          <span>${escapeMealDetail(label)}</span><strong>${escapeMealDetail(value)}${unit}</strong>
+          <span>${escapeMealDetail(label)}</span><strong>${Number.isFinite(value) ? `${escapeMealDetail(value)}${unit}` : 'Unavailable'}</strong>
         </div>`).join('')}</div>`;
     }
 
@@ -665,13 +667,13 @@ const ORDER_API_URL = '/api/order';
 
     function tierOrderRowHtml(dish, tier) {
       const effectiveTier = isSingleSize(dish) ? null : tier;
-      const macros = effectiveTier === 'bulk' && dish.bulkMacros ? dish.bulkMacros : dish.macros;
+      const macros = (effectiveTier === 'bulk' ? dish.bulkMacros : dish.macros) || {};
       const label = dish.category === 'dessert' ? 'Dessert' : dish.category === 'addon' ? 'Add-on' : (tier === 'bulk' ? 'Bulk' : 'Lean');
       const price = getPrice(dish, effectiveTier);
       const keySuffix = effectiveTier || 'single';
       const fiber = macros.fiber > 0 ? ` &middot; ${macros.fiber}g fiber` : '';
-      const nutrition = `<span><strong>${macros.cal}</strong> Calories &middot; <strong>${macros.protein}g</strong> Protein</span>
-           <span>${macros.carbs}g Carbs &middot; ${macros.fat}g Fat${fiber}</span>`;
+      const nutrition = `<span><strong>${Number.isFinite(macros.cal) ? macros.cal : 'Unavailable'}</strong> Calories &middot; <strong>${Number.isFinite(macros.protein) ? `${macros.protein}g` : 'Unavailable'}</strong> Protein</span>
+           <span>${Number.isFinite(macros.carbs) ? `${macros.carbs}g` : 'Unavailable'} Carbs &middot; ${Number.isFinite(macros.fat) ? `${macros.fat}g` : 'Unavailable'} Fat${fiber}</span>`;
       return `<div class="tier-order-row" data-order-tier="${keySuffix}">
         <div class="tier-order-info">
           <strong>${label} &middot; $${price.toFixed(2)}</strong>
@@ -685,21 +687,21 @@ const ORDER_API_URL = '/api/order';
       </div>`;
     }
 
+    function variantSavingsLabel(variant, price) {
+      const savings = Math.round((Number(variant.compareAtPrice) - price) * 100) / 100;
+      return Number.isFinite(savings) && savings > 0
+        ? `<span class="bundle-savings">Save $${Number.isInteger(savings) ? savings.toFixed(0) : savings.toFixed(2)}</span>`
+        : '';
+    }
+
     function variantOrderRowHtml(dish, variant) {
       const price = getPrice(dish, variant.id);
       const servingCount = Number(variant.unitCount) || Number(dish.servingCount) || 1;
-      const compareAtPrice = Number(variant.compareAtPrice);
-      const savings = Number.isFinite(compareAtPrice) && compareAtPrice > price
-        ? Math.round((compareAtPrice - price) * 100) / 100
-        : 0;
-      const savingsLabel = savings > 0
-        ? `<span class="bundle-savings">Save $${Number.isInteger(savings) ? savings.toFixed(0) : savings.toFixed(2)}</span>`
-        : '';
       return `<div class="tier-order-row tier-order-row--variant" data-order-tier="${variant.id}">
         <div class="tier-order-info">
           <strong>${variant.label}</strong>
           ${variant.detail ? `<span>${variant.detail}</span>` : ''}
-          <span>${dish.category === 'dessert' ? `$${price.toFixed(2)} total` : `<strong>${servingCount} meals</strong> &middot; $${price.toFixed(2)} total ${savingsLabel}`}</span>
+          <span>${dish.category === 'dessert' ? `$${price.toFixed(2)} total` : `<strong>${servingCount} meals</strong> &middot; $${price.toFixed(2)} total ${variantSavingsLabel(variant, price)}`}</span>
         </div>
         <div class="qty-ctrl">
           <button class="qty-btn" data-dish-id="${dish.id}" data-order-tier="${variant.id}" data-qty-delta="-1" aria-label="Remove one ${dish.name}, ${variant.label}">−</button>
@@ -717,24 +719,19 @@ const ORDER_API_URL = '/api/order';
         groups.get(tier).push(variant);
       });
       return `<div class="bundle-choice-groups">${Array.from(groups.entries()).map(([tier, variants]) => {
-        const first = variants[0];
-        const price = getPrice(dish, first.id);
-        const compareAtPrice = Number(first.compareAtPrice);
-        const savings = Number.isFinite(compareAtPrice) && compareAtPrice > price
-          ? Math.round((compareAtPrice - price) * 100) / 100
-          : 0;
-        const savingsLabel = savings > 0
-          ? `<span class="bundle-savings">Save $${Number.isInteger(savings) ? savings.toFixed(0) : savings.toFixed(2)}</span>`
-          : '';
         return `<section class="bundle-choice-group" aria-label="${tier} Weekly Five options">
           <div class="bundle-choice-group__head">
-            <div><strong>${tier === 'bulk' ? 'Bulk' : 'Lean'}</strong><span>${Number(dish.servingCount) || 5} meals</span></div>
-            <div><strong>$${price.toFixed(2)}</strong>${savingsLabel}</div>
+            <strong>${tier === 'bulk' ? 'Bulk' : 'Lean'}</strong>
+            <span>${Number(dish.servingCount) || 5} meals</span>
           </div>
           <div class="bundle-choice-group__options">${variants.map(variant => {
             const mixLabel = variant.label.replace(/^(Lean|Bulk):\s*/i, '');
+            const price = getPrice(dish, variant.id);
             return `<div class="bundle-choice-row" data-order-tier="${variant.id}">
-              <span>${mixLabel}</span>
+              <div class="bundle-choice-row__info">
+                <span class="bundle-choice-row__mix">${mixLabel}</span>
+                <span class="bundle-choice-row__price"><strong>$${price.toFixed(2)} total</strong>${variantSavingsLabel(variant, price)}</span>
+              </div>
               <div class="qty-ctrl">
                 <button class="qty-btn" data-dish-id="${dish.id}" data-order-tier="${variant.id}" data-qty-delta="-1" aria-label="Remove one ${dish.name}, ${variant.label}">−</button>
                 <span class="qty-val" id="qty-${dish.id}-${variant.id}">0</span>
@@ -751,7 +748,7 @@ const ORDER_API_URL = '/api/order';
     // ════════════════════════════════════════
     function photoCropClass(dish) {
       // Reusable composition presets, not weekly dish IDs. External CSS respects CSP.
-      return ['portrait-low', 'portrait-low-soft', 'portrait-low-wide', 'portrait-center', 'portrait-tight', 'landscape-low', 'landscape-tight', 'landscape-closer', 'landscape-tikka-close', 'landscape-meal-close', 'landscape-wrap-close', 'landscape-wrap-raised', 'landscape-wrap-lower', 'landscape-snack-close', 'landscape-pasta-inverted-close', 'landscape-meal-inverted-close', 'landscape-bowl-close', 'landscape-bowl-inverted-close', 'landscape-short-rib-low', 'square-raised', 'square-low', 'rotate-180', 'rotate-180-close', 'rotate-180-low'].includes(dish.imageCrop)
+      return ['portrait-low', 'portrait-low-soft', 'portrait-low-wide', 'portrait-center', 'portrait-tight', 'landscape-low', 'landscape-tight', 'landscape-closer', 'landscape-tikka-close', 'landscape-meal-close', 'landscape-meal-upright', 'landscape-wrap-close', 'landscape-wrap-raised', 'landscape-wrap-lower', 'landscape-snack-close', 'landscape-pasta-inverted-close', 'landscape-meal-inverted-close', 'landscape-bowl-close', 'landscape-bowl-inverted-close', 'landscape-short-rib-low', 'square-raised', 'square-low', 'rotate-180', 'rotate-180-close', 'rotate-180-low'].includes(dish.imageCrop)
         ? `photo-crop--${dish.imageCrop}` : '';
     }
 
@@ -847,7 +844,7 @@ const ORDER_API_URL = '/api/order';
       function qualifies(dish, filter) {
         if (isVariantDish(dish)) return filter === 'all' || (filter === 'freezer' && dish.laterWeek === true);
         if (filter === 'lean-high-protein') return Boolean(dish.bulkMacros) && Number(dish.macros?.protein) >= 50;
-        if (filter === 'lean-under-550') return Boolean(dish.bulkMacros) && Number(dish.macros?.cal) < 550;
+        if (filter === 'lean-under-550') return Boolean(dish.bulkMacros) && Number.isFinite(dish.macros?.cal) && dish.macros.cal < 550;
         if (filter === 'bulk-high-protein') return Boolean(dish.bulkMacros) && Number(dish.bulkMacros?.protein) >= 65;
         if (filter === 'freezer') return dish.laterWeek === true;
         return true;
@@ -981,7 +978,7 @@ const ORDER_API_URL = '/api/order';
       document.getElementById('orderClosed').classList.toggle('visible', closed);
       document.getElementById('mobileCartBar').hidden = closed || getOrderLines().length === 0;
       if (closed) {
-        document.querySelectorAll('.qty-btn, .sauce-qty-btn, #promoCode, #applyPromoBtn, #placeOrderBtn, #mobileCartReview, .fulfillment-option')
+        document.querySelectorAll('.qty-btn, .sauce-qty-btn, #promoCode, #applyPromoBtn, #placeOrderBtn, #mobileCartReview, #freeLassiTrial, .fulfillment-option')
           .forEach(control => { control.disabled = true; });
       }
       return closed;
@@ -1000,7 +997,13 @@ const ORDER_API_URL = '/api/order';
       return `PRPD-B${BATCH.number}-${dateStamp}-${suffix}`;
     }
 
-    function renderOrderConfirmation(orderLines, mealSubtotal, deliveryFee, discountAmount, salesTax, roundedTotal, orderId, promoCode, confirmedFulfillment = fulfillmentMethod, confirmedSauces = null) {
+    function summarizeBoxNutrition(orderLines, includeLassiTrial) {
+      const lassi = includeLassiTrial && MENU.addons.find(dish => dish.id === FREE_LASSI_TRIAL.itemId);
+      const food = lassi ? [...orderLines, { dish: lassi, tier: 'single', qty: 1 }] : orderLines;
+      return window.PRPD_ORDER_NUTRITION.summarizeOrder(food, MENU);
+    }
+
+    function renderOrderConfirmation(orderLines, mealSubtotal, deliveryFee, discountAmount, salesTax, roundedTotal, orderId, promoCode, confirmedFulfillment = fulfillmentMethod, confirmedSauces = null, confirmedFreeLassi = false) {
       document.getElementById('successOrderId').textContent = orderId;
       document.getElementById('successOrderItems').innerHTML = orderLines.map(({ dish, tier, qty }) => {
         const tierLabel = isVariantDish(dish)
@@ -1011,6 +1014,7 @@ const ORDER_API_URL = '/api/order';
         const subtotal = qty * getPrice(dish, tier);
         return `<div class="success-order__item"><span>${qty}&times; ${dish.name}${tierLabel}</span><strong>$${subtotal.toFixed(2)}</strong></div>`;
       }).join('');
+      document.getElementById('successFreeLassi').hidden = !confirmedFreeLassi;
       const sauceQuote = sauceCreditSummary(orderLines);
       const sauceSummary = confirmedSauces || {
         selections: currentFinalSauceSelections(sauceQuote),
@@ -1035,11 +1039,13 @@ const ORDER_API_URL = '/api/order';
       document.getElementById('successSalesTax').textContent = '$' + salesTax.toFixed(2);
       document.getElementById('successTotal').textContent = '$' + roundedTotal.toFixed(2);
       document.getElementById('successStorageNote').hidden = !orderLines.some(({ dish }) => dish.laterWeek);
-      const nutrition = window.PRPD_ORDER_NUTRITION.summarizeOrder(orderLines, MENU);
+      const nutrition = summarizeBoxNutrition(orderLines, confirmedFreeLassi);
       const successNutrition = document.getElementById('successNutrition');
       successNutrition.hidden = nutrition.mealCount + nutrition.extraCount === 0;
-      successNutrition.textContent = nutrition.mealCount + nutrition.extraCount
-        ? `${nutrition.mealCount} meals selected: ${nutrition.meals.cal} cal, ${nutrition.meals.protein}g protein, ${nutrition.meals.carbs}g carbs, ${nutrition.meals.fat}g fat. Average per meal: ${nutrition.average.cal} cal, ${nutrition.average.protein}g protein, ${nutrition.average.carbs}g carbs, ${nutrition.average.fat}g fat.${nutrition.extraCount ? ` ${nutrition.extraCount} snacks or desserts are counted separately.` : ''} Recipe estimates; optional sauce cups are separate.`
+      successNutrition.textContent = nutrition.missing.length
+        ? `Nutrition totals unavailable. Missing estimates for ${nutrition.missing.join(', ')}.`
+        : nutrition.mealCount + nutrition.extraCount
+        ? `${nutrition.mealCount} meals selected: ${nutrition.meals.cal} cal, ${nutrition.meals.protein}g protein, ${nutrition.meals.carbs}g carbs, ${nutrition.meals.fat}g fat. Average per meal: ${nutrition.average.cal} cal, ${nutrition.average.protein}g protein, ${nutrition.average.carbs}g carbs, ${nutrition.average.fat}g fat.${nutrition.extraCount ? ` Add-ons and desserts: ${nutrition.extras.cal} cal, ${nutrition.extras.protein}g protein, ${nutrition.extras.carbs}g carbs, ${nutrition.extras.fat}g fat.` : ''} Optional sauce cups are separate. Nutrition is estimated.`
         : '';
     }
 
@@ -1081,20 +1087,25 @@ const ORDER_API_URL = '/api/order';
       const ordered = getOrderLines();
       const sauceQuote = sauceCreditSummary(ordered);
       const container = document.getElementById('summaryItems');
-      const nutrition = window.PRPD_ORDER_NUTRITION.summarizeOrder(ordered, MENU);
+      const includeLassiTrial = freeLassiTrialAvailable && document.getElementById('freeLassiTrial').checked;
+      document.getElementById('summaryFreeLassi').hidden = !includeLassiTrial;
+      const nutrition = summarizeBoxNutrition(ordered, includeLassiTrial);
       const nutritionPanel = document.getElementById('summaryNutrition');
       nutritionPanel.hidden = nutrition.mealCount + nutrition.extraCount === 0;
       document.getElementById('summaryNutritionMeals').textContent = `${nutrition.mealCount} ${nutrition.mealCount === 1 ? 'meal' : 'meals'}`;
-      document.getElementById('summaryNutritionCalories').textContent = nutrition.meals.cal.toLocaleString();
-      document.getElementById('summaryNutritionProtein').textContent = `${nutrition.meals.protein}g`;
-      document.getElementById('summaryNutritionCarbs').textContent = `${nutrition.meals.carbs}g`;
-      document.getElementById('summaryNutritionFat').textContent = `${nutrition.meals.fat}g`;
-      document.getElementById('summaryNutritionAverage').textContent = nutrition.mealCount
+      const hasCompleteNutrition = nutrition.missing.length === 0;
+      document.getElementById('summaryNutritionCalories').textContent = hasCompleteNutrition ? nutrition.meals.cal.toLocaleString() : 'Unavailable';
+      document.getElementById('summaryNutritionProtein').textContent = hasCompleteNutrition ? `${nutrition.meals.protein}g` : 'Unavailable';
+      document.getElementById('summaryNutritionCarbs').textContent = hasCompleteNutrition ? `${nutrition.meals.carbs}g` : 'Unavailable';
+      document.getElementById('summaryNutritionFat').textContent = hasCompleteNutrition ? `${nutrition.meals.fat}g` : 'Unavailable';
+      document.getElementById('summaryNutritionAverage').textContent = !hasCompleteNutrition
+        ? `Missing estimates for ${nutrition.missing.join(', ')}.`
+        : nutrition.mealCount
         ? `Average per meal: ${nutrition.average.cal} cal · ${nutrition.average.protein}g protein · ${nutrition.average.carbs}g carbs · ${nutrition.average.fat}g fat`
         : 'Add a meal to see average meal macros.';
       const extrasSummary = document.getElementById('summaryNutritionExtras');
-      extrasSummary.hidden = nutrition.extraCount === 0;
-      extrasSummary.textContent = `${nutrition.extraCount} ${nutrition.extraCount === 1 ? 'snack or dessert' : 'snacks or desserts'}: ${nutrition.extras.cal} cal · ${nutrition.extras.protein}g protein · ${nutrition.extras.carbs}g carbs · ${nutrition.extras.fat}g fat`;
+      extrasSummary.hidden = !hasCompleteNutrition || nutrition.extraCount === 0;
+      extrasSummary.textContent = `Add-ons and desserts: ${nutrition.extras.cal} cal · ${nutrition.extras.protein}g protein · ${nutrition.extras.carbs}g carbs · ${nutrition.extras.fat}g fat`;
 
       if (ordered.length === 0) {
         container.innerHTML = '<p class="summary-empty">Add items from the menu.</p>';
@@ -1783,6 +1794,7 @@ const ORDER_API_URL = '/api/order';
         taxRate: tax.taxRate,
         salesTax: tax.salesTax,
         menuEmailOptIn: false,
+        freeLassiTrial: freeLassiTrialAvailable && document.getElementById('freeLassiTrial').checked,
         notes,
         discoverySource,
         website: document.getElementById('orderWebsite')?.value || '',
@@ -1817,7 +1829,7 @@ const ORDER_API_URL = '/api/order';
         const confirmedSalesTax = Number(result.salesTax ?? tax.salesTax);
         const confirmedTotal = Number(result.total ?? roundedTotal);
         const confirmedDeliveryFee = Number(result.deliveryFee ?? deliveryFee);
-        renderOrderConfirmation(ordered, mealSubtotal, confirmedDeliveryFee, confirmedDiscount, confirmedSalesTax, confirmedTotal, orderId, result.promoCode || promoCode, result.fulfillmentMethod || selectedFulfillment, result.sauces || null);
+        renderOrderConfirmation(ordered, mealSubtotal, confirmedDeliveryFee, confirmedDiscount, confirmedSalesTax, confirmedTotal, orderId, result.promoCode || promoCode, result.fulfillmentMethod || selectedFulfillment, result.sauces || null, result.freeLassiTrial === true);
         document.getElementById('orderSuccess').classList.add('visible');
         window.scrollTo({ top: 0, behavior: 'smooth' });
 
@@ -1959,6 +1971,9 @@ const ORDER_API_URL = '/api/order';
       button.addEventListener('click', () => setFulfillmentMethod(button.dataset.fulfillment));
     });
     document.getElementById('applyPromoBtn').addEventListener('click', () => applyPromotion());
+    const lassiTrialOffer = document.getElementById('lassiTrialOffer');
+    lassiTrialOffer.hidden = !freeLassiTrialAvailable;
+    document.getElementById('freeLassiTrial').addEventListener('change', updateSummary);
     document.getElementById('promoCode').addEventListener('input', () => {
       if (appliedPromotion && normalizePromoCode(appliedPromotion.code) !== normalizePromoCode(document.getElementById('promoCode').value)) {
         appliedPromotion = null;

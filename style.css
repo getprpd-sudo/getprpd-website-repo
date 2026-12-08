@@ -2338,6 +2338,7 @@ body {
 .menu-card__img img.photo-crop--rotate-180-close { --photo-rotate: 180deg; --photo-zoom: 1.35; --photo-x: 49%; --photo-y: 44%; }
 .menu-card__img img.photo-crop--landscape-wrap-close { --photo-rotate: 180deg; --photo-zoom: 2.2; --photo-x: 50%; --photo-y: 50%; }
 .menu-card__img img.photo-crop--landscape-meal-close { --photo-rotate: 180deg; --photo-zoom: 1.25; --photo-x: 50%; --photo-y: 50%; }
+.menu-card__img img.photo-crop--landscape-meal-upright { --photo-zoom: 1.25; }
 .menu-card:hover .menu-card__img img { transform: rotate(var(--photo-rotate, 0deg)) scale(calc(var(--photo-zoom, 1) + .03)); }
 .menu-card__photo-overlay {
   position: absolute;
